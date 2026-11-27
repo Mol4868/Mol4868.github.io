@@ -21,6 +21,21 @@
       <td  align="center"style="width: 1200px; height: 1080px">
         ГЛАВНАЯ
         <div>
+          <form id="email-auth" method="post">
+            <fieldset id="email-fields">
+              <legend>вход по email</legend>
+              <p>
+                <label for="auth-email">email</label>
+                <input id="auth-email" name="email" type="email" autocomplete="username" required>
+              </p>
+              <p>
+                <label for="auth-password">пароль</label>
+                <input id="auth-password" name="password" type="password" autocomplete="current-password" required>
+              </p>
+              <button type="submit" name="action" value="login">войти</button>
+              <button type="submit" name="action" value="signup">зарегистрироваться</button>
+            </fieldset>
+          </form>
           <button type="button" id="google-login">Войти через Google</button>
           <button type="button" id="github-login">Войти через GitHub</button>
           <button type="button" id="apple-login">Войти через Apple</button>
@@ -43,14 +58,21 @@
       const status = document.getElementById("auth-status");
       const appleButton = document.getElementById("apple-login");
       const loginButtons = [googleButton, githubButton, appleButton];
+      const emailForm = document.getElementById("email-auth");
+      const emailFields = document.getElementById("email-fields");
+      const emailInput = document.getElementById("auth-email");
+      const passwordInput = document.getElementById("auth-password");
       let client;
 
       function setBusy(busy) {
+        emailFields.disabled = busy;
         for (const button of [...loginButtons, logoutButton]) button.disabled = busy;
       }
 
       function renderSession(session) {
         const user = session?.user;
+        emailForm.hidden = Boolean(user);
+        if (user) passwordInput.value = "";
         for (const button of loginButtons) button.hidden = Boolean(user);
         logoutButton.hidden = !user;
         status.textContent = user
@@ -80,6 +102,56 @@
           setBusy(false);
         }
       }
+
+
+      emailForm.addEventListener("submit", async event => {
+        event.preventDefault();
+        if (!client) {
+          status.textContent = "авторизация пока недоступна, обновите страницу";
+          return;
+        }
+        const email = emailInput.value.trim();
+        const password = passwordInput.value;
+        const isSignup = event.submitter?.value === "signup";
+        if (isSignup && password.length < 6) {
+          status.textContent = "для регистрации нужен пароль минимум из 6 символов";
+          return;
+        }
+        setBusy(true);
+        status.textContent = isSignup ? "создаём аккаунт…" : "входим…";
+        try {
+          const result = isSignup
+            ? await client.auth.signUp({
+                email,
+                password,
+                options: { emailRedirectTo: redirectTo }
+              })
+            : await client.auth.signInWithPassword({ email, password });
+          if (result.error) throw result.error;
+          if (result.data.session) {
+            renderSession(result.data.session);
+          } else if (isSignup) {
+            status.textContent = "если адрес доступен для регистрации, на него придёт письмо. подтвердите email и войдите с паролем";
+          }
+        } catch (error) {
+          const messages = {
+            invalid_credentials: "неверный email или пароль",
+            email_not_confirmed: "сначала подтвердите email по ссылке из письма",
+            user_already_exists: "аккаунт уже существует, попробуйте войти",
+            weak_password: "пароль слишком простой, выберите более надёжный",
+            email_address_invalid: "проверьте адрес email",
+            email_address_not_authorized: "отправка писем на этот адрес пока недоступна",
+            signup_disabled: "регистрация пока выключена",
+            email_provider_disabled: "вход по email пока выключен",
+            over_email_send_rate_limit: "слишком много писем, попробуйте позже",
+            over_request_rate_limit: "слишком много попыток, попробуйте позже"
+          };
+          status.textContent = messages[error.code] || "не удалось выполнить вход или регистрацию, попробуйте позже";
+        } finally {
+          passwordInput.value = "";
+          setBusy(false);
+        }
+      });
 
       googleButton.addEventListener("click", () => login("google"));
       githubButton.addEventListener("click", () => login("github"));
