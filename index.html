@@ -41,6 +41,21 @@
           <button type="button" id="apple-login">Войти через Apple</button>
           <button type="button" id="auth-logout" hidden>выйти</button>
           <p id="auth-status" role="status" aria-live="polite"></p>
+          <section id="notes-section" hidden>
+            <h2>мои записи</h2>
+            <form id="notes-form" method="post">
+              <fieldset id="notes-fields">
+                <legend>новая запись</legend>
+                <label for="note-body">текст</label>
+                <textarea id="note-body" name="body" rows="4" maxlength="5000" required></textarea>
+                <button type="submit">сохранить</button>
+              </fieldset>
+            </form>
+            <button type="button" id="notes-refresh">прочитать записи</button>
+            <p id="notes-status" role="status" aria-live="polite"></p>
+            <p>последние 50 записей</p>
+            <ul id="notes-list"></ul>
+          </section>
         </div>
       </td>
     </tr>
@@ -62,6 +77,17 @@
       const emailFields = document.getElementById("email-fields");
       const emailInput = document.getElementById("auth-email");
       const passwordInput = document.getElementById("auth-password");
+      const notesSection = document.getElementById("notes-section");
+      const notesForm = document.getElementById("notes-form");
+      const notesFields = document.getElementById("notes-fields");
+      const noteBody = document.getElementById("note-body");
+      const notesRefresh = document.getElementById("notes-refresh");
+      const notesStatus = document.getElementById("notes-status");
+      const notesList = document.getElementById("notes-list");
+      let notesUserId = null;
+      let notesGeneration = 0;
+      let notesReadId = 0;
+      let pendingNote = null;
       let client;
 
       function setBusy(busy) {
@@ -71,6 +97,24 @@
 
       function renderSession(session) {
         const user = session?.user;
+        const userId = user?.id || null;
+        if (notesUserId !== userId) {
+          notesUserId = userId;
+          notesGeneration += 1;
+          notesReadId += 1;
+          pendingNote = null;
+          notesList.replaceChildren();
+          notesStatus.textContent = "";
+          noteBody.value = "";
+          notesFields.disabled = false;
+          notesRefresh.disabled = false;
+          notesSection.hidden = !userId;
+          if (userId) {
+            setTimeout(() => {
+              if (notesUserId === userId) loadNotes();
+            }, 0);
+          }
+        }
         emailForm.hidden = Boolean(user);
         if (user) passwordInput.value = "";
         for (const button of loginButtons) button.hidden = Boolean(user);
@@ -79,6 +123,84 @@
           ? `вы вошли, теперь вы ${user.user_metadata?.full_name || user.user_metadata?.user_name || user.email || "пользователь"}.`
           : "";
       }
+
+
+      async function loadNotes() {
+        if (!client || !notesUserId) return false;
+        const generation = notesGeneration;
+        const readId = ++notesReadId;
+        notesRefresh.disabled = true;
+        notesStatus.textContent = "читаем записи…";
+        try {
+          const { data, error } = await client.from("notes")
+            .select("id, body, created_at")
+            .eq("user_id", notesUserId)
+            .order("created_at", { ascending: false })
+            .order("id", { ascending: false })
+            .limit(50);
+          if (error) throw error;
+          if (generation !== notesGeneration || readId !== notesReadId) return false;
+          const items = data.map(note => {
+            const item = document.createElement("li");
+            item.textContent = note.body;
+            return item;
+          });
+          notesList.replaceChildren(...items);
+          notesStatus.textContent = data.length ? "" : "пока нет записей";
+          return true;
+        } catch {
+          if (generation === notesGeneration && readId === notesReadId) {
+            notesStatus.textContent = "не удалось прочитать записи, попробуйте ещё раз";
+          }
+          return false;
+        } finally {
+          if (generation === notesGeneration && readId === notesReadId) {
+            notesRefresh.disabled = false;
+          }
+        }
+      }
+
+      notesRefresh.addEventListener("click", () => loadNotes());
+      notesForm.addEventListener("submit", async event => {
+        event.preventDefault();
+        if (!client || !notesUserId || notesFields.disabled) return;
+        const body = noteBody.value.trim();
+        if (!body || body.length > 5000) {
+          notesStatus.textContent = "введите от 1 до 5000 символов";
+          return;
+        }
+        const generation = notesGeneration;
+        if (!pendingNote || pendingNote.body !== body) {
+          pendingNote = { id: crypto.randomUUID(), user_id: notesUserId, body };
+        }
+        const note = pendingNote;
+        notesFields.disabled = true;
+        notesStatus.textContent = "сохраняем…";
+        try {
+          const { error } = await client.from("notes").insert(note);
+          if (error?.code === "23505") {
+            const result = await client.from("notes").select("body").eq("id", note.id).single();
+            if (result.error || result.data.body !== body) throw error;
+          } else if (error) {
+            throw error;
+          }
+          if (generation !== notesGeneration) return;
+          pendingNote = null;
+          noteBody.value = "";
+          const loaded = await loadNotes();
+          if (generation === notesGeneration) {
+            notesStatus.textContent = loaded
+              ? "запись сохранена"
+              : "запись сохранена, но список не обновился. нажмите «прочитать записи»";
+          }
+        } catch {
+          if (generation === notesGeneration) {
+            notesStatus.textContent = "не удалось сохранить запись, попробуйте ещё раз";
+          }
+        } finally {
+          if (generation === notesGeneration) notesFields.disabled = false;
+        }
+      });
 
       async function login(provider) {
         if (!client) {
