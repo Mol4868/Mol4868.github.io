@@ -48,6 +48,10 @@
                 <legend>новая запись</legend>
                 <label for="note-body">текст</label>
                 <textarea id="note-body" name="body" rows="4" maxlength="5000" required></textarea>
+                <p>
+                  <label for="note-file">вложение до 6 МБ (необязательно)</label>
+                  <input id="note-file" type="file">
+                </p>
                 <button type="submit">сохранить</button>
               </fieldset>
             </form>
@@ -91,6 +95,8 @@
       let notesUserId = null;
       let notesGeneration = 0;
       let notesReadId = 0;
+      const noteFile = document.getElementById("note-file");
+      const maxAttachmentSize = 6 * 1024 * 1024;
       let pendingNote = null;
       let client;
 
@@ -119,6 +125,7 @@
           notesList.replaceChildren();
           notesStatus.textContent = "";
           noteBody.value = "";
+          noteFile.value = "";
           notesFields.disabled = false;
           notesRefresh.disabled = false;
           notesSection.hidden = !userId;
@@ -181,7 +188,7 @@
         notesStatus.textContent = "читаем записи…";
         try {
           const { data, error } = await client.from("notes")
-            .select("id, body, created_at")
+            .select("id, body, created_at, attachment_path, attachment_name")
             .eq("user_id", notesUserId)
             .order("created_at", { ascending: false })
             .order("id", { ascending: false })
@@ -191,6 +198,13 @@
           const items = data.map(note => {
             const item = document.createElement("li");
             item.textContent = note.body;
+            if (note.attachment_path) {
+              const downloadButton = document.createElement("button");
+              downloadButton.type = "button";
+              downloadButton.textContent = `скачать ${note.attachment_name}`;
+              downloadButton.addEventListener("click", () => downloadAttachment(note, downloadButton));
+              item.append(" ", downloadButton);
+            }
             return item;
           });
           notesList.replaceChildren(...items);
@@ -208,6 +222,26 @@
         }
       }
 
+      async function downloadAttachment(note, button) {
+        const generation = notesGeneration;
+        button.disabled = true;
+        try {
+          const { data, error } = await client.storage.from("attachments").download(note.attachment_path);
+          if (error) throw error;
+          if (generation !== notesGeneration) return;
+          const url = URL.createObjectURL(data);
+          const link = document.createElement("a");
+          link.href = url;
+          link.download = note.attachment_name;
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+        } catch {
+          if (generation === notesGeneration) notesStatus.textContent = "не удалось скачать вложение";
+        } finally {
+          button.disabled = false;
+        }
+      }
+
       notesRefresh.addEventListener("click", () => loadNotes());
       notesForm.addEventListener("submit", async event => {
         event.preventDefault();
@@ -217,24 +251,50 @@
           notesStatus.textContent = "введите от 1 до 5000 символов";
           return;
         }
-        const generation = notesGeneration;
-        if (!pendingNote || pendingNote.body !== body) {
-          pendingNote = { id: crypto.randomUUID(), user_id: notesUserId, body };
+        const file = noteFile.files[0] || null;
+        if (file && (file.size > maxAttachmentSize || !file.name.trim() || Array.from(file.name).length > 255)) {
+          notesStatus.textContent = "выберите файл до 6 МБ с именем до 255 символов";
+          return;
         }
-        const note = pendingNote;
+        const generation = notesGeneration;
+        if (!pendingNote || pendingNote.note.body !== body || pendingNote.file !== file) {
+          const id = crypto.randomUUID();
+          const note = { id, user_id: notesUserId, body };
+          if (file) {
+            note.attachment_path = `${notesUserId}/${id}`;
+            note.attachment_name = file.name;
+          }
+          pendingNote = { note, file, uploaded: false };
+        }
+        const draft = pendingNote;
+        const { note } = draft;
         notesFields.disabled = true;
         notesStatus.textContent = "сохраняем…";
         try {
+          if (file && !draft.uploaded) {
+            const bucket = client.storage.from("attachments");
+            const { error } = await bucket.upload(note.attachment_path, file, { upsert: false });
+            if (error) {
+              const { data: exists } = await bucket.exists(note.attachment_path);
+              if (!exists) throw error;
+            }
+            draft.uploaded = true;
+          }
+          if (generation !== notesGeneration) return;
           const { error } = await client.from("notes").insert(note);
           if (error?.code === "23505") {
-            const result = await client.from("notes").select("body").eq("id", note.id).single();
-            if (result.error || result.data.body !== body) throw error;
+            const result = await client.from("notes")
+              .select("body, attachment_path, attachment_name").eq("id", note.id).single();
+            if (result.error || result.data.body !== body ||
+                result.data.attachment_path !== (note.attachment_path ?? null) ||
+                result.data.attachment_name !== (note.attachment_name ?? null)) throw error;
           } else if (error) {
             throw error;
           }
           if (generation !== notesGeneration) return;
           pendingNote = null;
           noteBody.value = "";
+          noteFile.value = "";
           const loaded = await loadNotes();
           if (generation === notesGeneration) {
             notesStatus.textContent = loaded
