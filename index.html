@@ -53,6 +53,7 @@
             </form>
             <button type="button" id="notes-refresh">прочитать записи</button>
             <p id="notes-status" role="status" aria-live="polite"></p>
+            <p id="notes-realtime-status" role="status" aria-live="polite"></p>
             <p>последние 50 записей</p>
             <ul id="notes-list"></ul>
           </section>
@@ -84,6 +85,9 @@
       const notesRefresh = document.getElementById("notes-refresh");
       const notesStatus = document.getElementById("notes-status");
       const notesList = document.getElementById("notes-list");
+      const notesRealtimeStatus = document.getElementById("notes-realtime-status");
+      let notesChannel = null;
+      let notesRefreshTimer = null;
       let notesUserId = null;
       let notesGeneration = 0;
       let notesReadId = 0;
@@ -99,6 +103,15 @@
         const user = session?.user;
         const userId = user?.id || null;
         if (notesUserId !== userId) {
+          const oldChannel = notesChannel;
+          notesChannel = null;
+          clearTimeout(notesRefreshTimer);
+          notesRealtimeStatus.textContent = "";
+          if (oldChannel) {
+            setTimeout(() => {
+              client.removeChannel(oldChannel).catch(() => {});
+            }, 0);
+          }
           notesUserId = userId;
           notesGeneration += 1;
           notesReadId += 1;
@@ -110,8 +123,9 @@
           notesRefresh.disabled = false;
           notesSection.hidden = !userId;
           if (userId) {
+            const generation = notesGeneration;
             setTimeout(() => {
-              if (notesUserId === userId) loadNotes();
+              if (generation === notesGeneration) startNotesRealtime(generation);
             }, 0);
           }
         }
@@ -124,6 +138,40 @@
           : "";
       }
 
+
+
+      function startNotesRealtime(generation) {
+        if (!client || !notesUserId || notesChannel) return;
+        const userId = notesUserId;
+        notesRealtimeStatus.textContent = "подключаем автообновление…";
+        const channel = client.channel(`notes-${userId}-${generation}`);
+        notesChannel = channel;
+        const refresh = () => {
+          if (notesChannel !== channel || generation !== notesGeneration) return;
+          clearTimeout(notesRefreshTimer);
+          notesRefreshTimer = setTimeout(() => {
+            if (notesChannel === channel && generation === notesGeneration) loadNotes();
+          }, 100);
+        };
+        for (const event of ["INSERT", "UPDATE"]) {
+          channel.on("postgres_changes", {
+            event,
+            schema: "public",
+            table: "notes",
+            filter: `user_id=eq.${userId}`
+          }, refresh);
+        }
+        channel.subscribe(subscriptionStatus => {
+          if (notesChannel !== channel || generation !== notesGeneration) return;
+          if (subscriptionStatus === "SUBSCRIBED") {
+            notesRealtimeStatus.textContent = "автообновление подключено";
+            loadNotes();
+          } else if (["CHANNEL_ERROR", "TIMED_OUT", "CLOSED"].includes(subscriptionStatus)) {
+            notesRealtimeStatus.textContent = "автообновление недоступно, используйте «прочитать записи»";
+          }
+        });
+        loadNotes();
+      }
 
       async function loadNotes() {
         if (!client || !notesUserId) return false;
