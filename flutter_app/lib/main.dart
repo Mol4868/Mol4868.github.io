@@ -12,17 +12,20 @@ Future<void> main() async {
     shape: const WidgetStatePropertyAll(
       RoundedRectangleBorder(
         borderRadius: BorderRadius.zero,
-        side: BorderSide(color: Colors.grey),
+        side: BorderSide(color: Color(0xff767676)),
       ),
     ),
     padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 8, vertical: 4)),
-    minimumSize: const WidgetStatePropertyAll(Size(0, 28)),
+    minimumSize: const WidgetStatePropertyAll(Size(0, 24)),
+    textStyle: const WidgetStatePropertyAll(TextStyle(fontFamily: "Arial", fontSize: 13)),
     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
   );
   runApp(MaterialApp(
     debugShowCheckedModeBanner: false,
     theme: ThemeData(
       useMaterial3: false,
+      fontFamily: "Times New Roman",
+      fontFamilyFallback: const ["serif"],
       scaffoldBackgroundColor: Colors.white,
       colorScheme: const ColorScheme.light(primary: Colors.black, secondary: Colors.black),
       elevatedButtonTheme: ElevatedButtonThemeData(style: buttonStyle),
@@ -30,10 +33,11 @@ Future<void> main() async {
       inputDecorationTheme: const InputDecorationTheme(
         isDense: true,
         border: OutlineInputBorder(borderRadius: BorderRadius.zero),
-        contentPadding: EdgeInsets.all(8),
+        contentPadding: EdgeInsets.symmetric(horizontal: 4, vertical: 4),
       ),
       textTheme: const TextTheme(
         bodyMedium: TextStyle(fontSize: 16, color: Colors.black),
+        bodyLarge: TextStyle(fontSize: 16, color: Colors.black),
       ),
     ),
     home: const HomePage(),
@@ -92,16 +96,39 @@ class _LoginPageState extends State<LoginPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    body: Padding(
-      padding: const EdgeInsets.all(8),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('Mol Flutter'),
-        const SizedBox(height: 8),
-        TextField(controller: email, decoration: const InputDecoration(labelText: 'email'), keyboardType: TextInputType.emailAddress),
-        TextField(controller: password, obscureText: true, decoration: const InputDecoration(labelText: 'пароль')),
-        ElevatedButton(onPressed: busy ? null : login, child: const Text('войти')),
-        Text(status),
-      ]),
+    body: Center(
+      child: SingleChildScrollView(
+        child: Padding(
+          padding: const EdgeInsets.all(8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('вход по email'),
+              const SizedBox(height: 12),
+              Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 4, children: [
+                const Text('email'),
+                SizedBox(width: 180, child: TextField(
+                  controller: email,
+                  keyboardType: TextInputType.emailAddress,
+                  style: const TextStyle(fontFamily: 'Arial', fontSize: 13),
+                )),
+              ]),
+              const SizedBox(height: 12),
+              Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 4, children: [
+                const Text('пароль'),
+                SizedBox(width: 180, child: TextField(
+                  controller: password,
+                  obscureText: true,
+                  style: const TextStyle(fontFamily: 'Arial', fontSize: 13),
+                )),
+              ]),
+              const SizedBox(height: 12),
+              ElevatedButton(onPressed: busy ? null : login, child: const Text('войти')),
+              Text(status),
+            ],
+          ),
+        ),
+      ),
     ),
   );
 }
@@ -163,8 +190,8 @@ class _ChatPageState extends State<ChatPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    body: Padding(padding: const EdgeInsets.all(8), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const Text('общий чат'),
+    body: Padding(padding: const EdgeInsets.all(8), child: Column(crossAxisAlignment: CrossAxisAlignment.center, children: [
+      const Text('общий чат', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
       TextButton(onPressed: () async { await client.auth.signOut(); }, child: const Text('выйти')),
       Expanded(child: StreamBuilder<List<Map<String, dynamic>>>(
         stream: messages,
@@ -176,11 +203,11 @@ class _ChatPageState extends State<ChatPage> {
             final row = rows[i];
             final own = row['user_id'] == client.auth.currentUser?.id;
             final author = own ? 'вы' : (row['user_id'] as String).substring(0, 8);
-            return Text('$author: ${row['body']}');
+            return Text('• $author: ${row['body']}');
           });
         },
       )),
-      TextField(controller: message, maxLength: 1000, enabled: !sending, decoration: const InputDecoration(labelText: 'сообщение')),
+      SizedBox(width: 250, child: TextField(controller: message, maxLength: 1000, enabled: !sending, style: const TextStyle(fontFamily: 'Arial', fontSize: 13), decoration: const InputDecoration(hintText: 'сообщение', counterText: ''))),
       ElevatedButton(onPressed: sending ? null : send, child: const Text('отправить')),
       Wrap(spacing: 8, children: [
         ElevatedButton(onPressed: pushBusy ? null : () => handlePush(false), child: const Text('подключить push')),
