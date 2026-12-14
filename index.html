@@ -61,11 +61,25 @@
             <p>последние 50 записей</p>
             <ul id="notes-list"></ul>
           </section>
+          <section id="chat-section" hidden>
+            <h2>общий чат</h2>
+            <p>сообщения видны всем вошедшим пользователям</p>
+            <ul id="chat-list"></ul>
+            <form id="chat-form" method="post">
+              <input id="chat-body" aria-label="сообщение" maxlength="1000" required>
+              <button type="submit">отправить</button>
+            </form>
+            <p id="chat-status" role="status"></p>
+            <button type="button" id="push-enable">подключить push</button>
+            <button type="button" id="push-test">тест push</button>
+            <p id="push-status" role="status"></p>
+          </section>
         </div>
       </td>
     </tr>
   </tbody>
 </table>
+<script src="push.js"></script>
 <script type="module">
       const supabaseConfig = {
         url: "https://czxllunrwuybzgolqxiv.supabase.co",
@@ -105,6 +119,90 @@
         for (const button of [...loginButtons, logoutButton]) button.disabled = busy;
       }
 
+      const chatSection = document.getElementById("chat-section");
+      const chatList = document.getElementById("chat-list");
+      const chatForm = document.getElementById("chat-form");
+      const chatBody = document.getElementById("chat-body");
+      const chatStatus = document.getElementById("chat-status");
+      const pushStatus = document.getElementById("push-status");
+      function bindPush(id, action) {
+        const button = document.getElementById(id);
+        button.addEventListener("click", async () => {
+          const generation = notesGeneration;
+          button.disabled = true;
+          try {
+            const { data: { session } } = await client.auth.getSession();
+            if (!session || generation !== notesGeneration) return;
+            const message = await action(session.access_token);
+            if (generation === notesGeneration) pushStatus.textContent = message;
+          } catch (error) {
+            if (generation === notesGeneration) pushStatus.textContent = error.message;
+          } finally {
+            button.disabled = false;
+          }
+        });
+      }
+      bindPush("push-enable", token => window.enableMolPush(token));
+      bindPush("push-test", token => window.testMolPush(token));
+      let chatChannel = null;
+      let chatReadId = 0;
+
+      async function loadChat(generation) {
+        const readId = ++chatReadId;
+        const { data, error } = await client.from("chat_messages")
+          .select("id, user_id, body, created_at")
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false }).limit(50);
+        if (generation !== notesGeneration || readId !== chatReadId) return;
+        if (error) {
+          chatStatus.textContent = "не удалось прочитать чат";
+          return;
+        }
+        chatList.replaceChildren(...data.reverse().map(message => {
+          const item = document.createElement("li");
+          const author = message.user_id === notesUserId ? "вы" : message.user_id.slice(0, 8);
+          item.textContent = `${author}: ${message.body}`;
+          return item;
+        }));
+      }
+
+      function startChat(generation) {
+        if (chatChannel || generation !== notesGeneration || !notesUserId) return;
+        const channel = client.channel(`chat-${generation}`);
+        chatChannel = channel;
+        channel.on("postgres_changes", { event: "INSERT", schema: "public", table: "chat_messages" }, () => {
+          if (chatChannel === channel) loadChat(generation);
+        }).subscribe(state => {
+          if (chatChannel !== channel || generation !== notesGeneration) return;
+          if (state === "SUBSCRIBED") {
+            chatStatus.textContent = "чат подключён";
+            loadChat(generation);
+          } else if (["CHANNEL_ERROR", "TIMED_OUT", "CLOSED"].includes(state)) {
+            chatStatus.textContent = "соединение с чатом прервано";
+          }
+        });
+        loadChat(generation);
+      }
+
+      chatForm.addEventListener("submit", async event => {
+        event.preventDefault();
+        const body = chatBody.value.trim();
+        if (!notesUserId || !body || body.length > 1000 || chatBody.disabled) return;
+        const generation = notesGeneration;
+        chatBody.disabled = true;
+        try {
+          const { error } = await client.from("chat_messages").insert({ body });
+          if (error) throw error;
+          if (generation !== notesGeneration) return;
+          chatBody.value = "";
+          await loadChat(generation);
+        } catch {
+          if (generation === notesGeneration) chatStatus.textContent = "сообщение не отправлено";
+        } finally {
+          if (generation === notesGeneration) chatBody.disabled = false;
+        }
+      });
+
       function renderSession(session) {
         const user = session?.user;
         const userId = user?.id || null;
@@ -118,6 +216,16 @@
               client.removeChannel(oldChannel).catch(() => {});
             }, 0);
           }
+          const previousChat = chatChannel;
+          chatChannel = null;
+          chatReadId += 1;
+          chatList.replaceChildren();
+          chatBody.value = "";
+          chatBody.disabled = false;
+          chatStatus.textContent = "";
+          pushStatus.textContent = "";
+          chatSection.hidden = !userId;
+          if (previousChat) setTimeout(() => client.removeChannel(previousChat).catch(() => {}), 0);
           notesUserId = userId;
           notesGeneration += 1;
           notesReadId += 1;
@@ -132,7 +240,10 @@
           if (userId) {
             const generation = notesGeneration;
             setTimeout(() => {
-              if (generation === notesGeneration) startNotesRealtime(generation);
+              if (generation === notesGeneration) {
+                startNotesRealtime(generation);
+                startChat(generation);
+              }
             }, 0);
           }
         }
