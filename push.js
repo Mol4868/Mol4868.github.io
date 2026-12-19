@@ -11,13 +11,22 @@
     return data;
   }
 
-  window.enableMolPush = async token => {
-    if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
-      throw new Error("браузер не поддерживает push");
+  window.enableMolPush = async tokenOrProvider => {
+    if (!window.isSecureContext || !("serviceWorker" in navigator) ||
+        !("PushManager" in window) || !("Notification" in window)) {
+      return "в этом браузере или режиме push недоступен. откройте сайт напрямую в браузере";
     }
-    if (await Notification.requestPermission() !== "granted") {
-      throw new Error("уведомления не разрешены");
+    const permission = Notification.permission === "default"
+      ? await Notification.requestPermission()
+      : Notification.permission;
+    if (permission === "denied") {
+      return "уведомления заблокированы. разрешите их в настройках сайта в браузере и нажмите кнопку ещё раз";
     }
+    if (permission !== "granted") {
+      return "браузер не выдал разрешение. проверьте значок уведомлений в адресной строке";
+    }
+    const token = typeof tokenOrProvider === "function" ? await tokenOrProvider() : tokenOrProvider;
+    if (!token) throw new Error("войдите в аккаунт заново");
     const { publicKey } = await request(token, { action: "key" });
     const registration = await navigator.serviceWorker.register("/push-sw.js");
     await navigator.serviceWorker.ready;

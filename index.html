@@ -131,9 +131,11 @@
           const generation = notesGeneration;
           button.disabled = true;
           try {
-            const { data: { session } } = await client.auth.getSession();
-            if (!session || generation !== notesGeneration) return;
-            const message = await action(session.access_token);
+            const message = await action(async () => {
+              const { data: { session } } = await client.auth.getSession();
+              if (!session || generation !== notesGeneration) throw new Error("войдите в аккаунт заново");
+              return session.access_token;
+            });
             if (generation === notesGeneration) pushStatus.textContent = message;
           } catch (error) {
             if (generation === notesGeneration) pushStatus.textContent = error.message;
@@ -142,8 +144,8 @@
           }
         });
       }
-      bindPush("push-enable", token => window.enableMolPush(token));
-      bindPush("push-test", token => window.testMolPush(token));
+      bindPush("push-enable", getToken => window.enableMolPush(getToken));
+      bindPush("push-test", async getToken => window.testMolPush(await getToken()));
       let chatChannel = null;
       let chatReadId = 0;
 
