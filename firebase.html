@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Firebase</title>
+</head>
+<body>
+  <nav aria-label="Основное меню">
+    <ul>
+      <li><a href="index.html">Главная</a></li>
+      <li><a href="index2.html">Кот и таблица</a></li>
+      <li><a href="bootstrap.html">Bootstrap</a></li>
+      <li><a href="flex.html">Флекс</a></li>
+      <li><a href="flutter.html">Flutter</a></li>
+      <li><a href="firebase.html" aria-current="page">Firebase</a></li>
+    </ul>
+  </nav>
+  <main>
+    <h1>Firebase</h1>
+    <section aria-labelledby="firebase-auth-title">
+      <h2 id="firebase-auth-title">Firebase Authentication</h2>
+      <fieldset id="firebase-signin" disabled>
+        <legend>Вход в Firebase</legend>
+        <button id="firebase-google" type="button">Войти через Google</button>
+        <button id="firebase-github" type="button">Войти через GitHub</button>
+      </fieldset>
+      <p id="firebase-account" hidden></p>
+      <button id="firebase-signout" type="button" hidden>Выйти из Firebase</button>
+      <p id="firebase-status" role="status">Загрузка Firebase…</p>
+    </section>
+    <section id="firestore-notes" aria-labelledby="firestore-title" hidden>
+      <h2 id="firestore-title">Моя заметка в Cloud Firestore</h2>
+      <form id="firestore-form">
+        <fieldset id="firestore-fields">
+          <label for="firestore-text">Текст заметки</label><br>
+          <textarea id="firestore-text" rows="4" cols="32" maxlength="1000" required></textarea><br>
+          <button type="submit">Записать в Firestore</button>
+          <button id="firestore-read" type="button">Прочитать из Firestore</button>
+        </fieldset>
+      </form>
+      <p id="firestore-status" role="status"></p>
+    </section>
+  </main>
+  <script type="module" src="firebase-demo.js"></script>
+</body>
+</html>
