@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Telegram Serverless</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+</head>
+<body>
+  <h1>Telegram Serverless</h1>
+  <button type="button" id="check">вызвать серверную функцию</button>
+  <p id="result" role="status"></p>
+  <script>
+    const app = window.Telegram?.WebApp;
+    const button = document.getElementById("check");
+    const result = document.getElementById("result");
+    app?.ready();
+
+    if (!app?.initData || typeof app.Serverless?.call !== "function") {
+      button.disabled = true;
+      result.textContent = "открой эту страницу как Mini App из Telegram";
+    } else {
+      button.addEventListener("click", () => {
+        button.disabled = true;
+        result.textContent = "ждём ответ…";
+        try {
+          app.Serverless.call("ping", {}, (error, data) => {
+            button.disabled = false;
+            result.textContent = error || !data?.serverTime
+              ? "не удалось получить ответ от Telegram Serverless"
+              : "Telegram Serverless ответил. Время сервера: " + data.serverTime;
+          });
+        } catch {
+          button.disabled = false;
+          result.textContent = "не удалось вызвать серверную функцию";
+        }
+      });
+    }
+  </script>
+</body>
+</html>
