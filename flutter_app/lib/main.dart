@@ -142,7 +142,12 @@ class ChatPage extends StatefulWidget {
 class _ChatPageState extends State<ChatPage> {
   final client = Supabase.instance.client;
   final message = TextEditingController();
-  late final Stream<List<Map<String, dynamic>>> messages;
+  late final RealtimeChannel chatChannel;
+  List<Map<String, dynamic>> messages = [];
+  bool loading = true;
+  bool loadFailed = false;
+  bool realtimeUnavailable = false;
+  int readId = 0;
   String status = '';
   bool sending = false;
   bool pushBusy = false;
@@ -150,8 +155,47 @@ class _ChatPageState extends State<ChatPage> {
   @override
   void initState() {
     super.initState();
-    messages = client.from('chat_messages').stream(primaryKey: ['id'])
-        .order('created_at', ascending: false).limit(50);
+    chatChannel = client.channel('flutter-chat')
+        .onPostgresChanges(
+          event: PostgresChangeEvent.insert,
+          schema: 'public',
+          table: 'chat_messages',
+          callback: (_) => loadMessages(),
+        )
+        .subscribe((state, _) {
+          if (!mounted) return;
+          final unavailable = state == RealtimeSubscribeStatus.channelError ||
+              state == RealtimeSubscribeStatus.timedOut ||
+              state == RealtimeSubscribeStatus.closed;
+          setState(() => realtimeUnavailable = unavailable);
+          if (state == RealtimeSubscribeStatus.subscribed) loadMessages();
+        });
+    loadMessages();
+  }
+
+  Future<void> loadMessages() async {
+    if (!mounted) return;
+    final request = ++readId;
+    try {
+      final rows = await client.from('chat_messages')
+          .select('id,user_id,body,created_at')
+          .order('created_at', ascending: false)
+          .order('id', ascending: false)
+          .limit(50);
+      if (!mounted || request != readId) return;
+      setState(() {
+        messages = rows;
+        loading = false;
+        loadFailed = false;
+      });
+    } catch (error) {
+      if (!mounted || request != readId) return;
+      debugPrint('Chat read failed: ${error.runtimeType}');
+      setState(() {
+        loading = false;
+        loadFailed = true;
+      });
+    }
   }
 
   Future<void> send() async {
@@ -160,7 +204,10 @@ class _ChatPageState extends State<ChatPage> {
     setState(() => sending = true);
     try {
       await client.from('chat_messages').insert({'body': body});
-      if (mounted) message.clear();
+      if (!mounted) return;
+      message.clear();
+      setState(() => status = '');
+      await loadMessages();
     } catch (_) {
       if (mounted) setState(() => status = 'не удалось отправить сообщение');
     } finally {
@@ -184,6 +231,7 @@ class _ChatPageState extends State<ChatPage> {
 
   @override
   void dispose() {
+    client.removeChannel(chatChannel);
     message.dispose();
     super.dispose();
   }
@@ -193,20 +241,26 @@ class _ChatPageState extends State<ChatPage> {
     body: Padding(padding: const EdgeInsets.all(8), child: Column(crossAxisAlignment: CrossAxisAlignment.center, children: [
       const Text('общий чат', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
       TextButton(onPressed: () async { await client.auth.signOut(); }, child: const Text('выйти')),
-      Expanded(child: StreamBuilder<List<Map<String, dynamic>>>(
-        stream: messages,
-        builder: (context, snapshot) {
-          if (snapshot.hasError) return const Center(child: Text('чат недоступен'));
-          if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
-          final rows = snapshot.data!;
-          return ListView.builder(reverse: true, itemCount: rows.length, itemBuilder: (context, i) {
-            final row = rows[i];
-            final own = row['user_id'] == client.auth.currentUser?.id;
-            final author = own ? 'вы' : (row['user_id'] as String).substring(0, 8);
-            return Text('• $author: ${row['body']}');
-          });
-        },
-      )),
+      if (loadFailed || realtimeUnavailable)
+        Text(loadFailed ? 'не удалось загрузить сообщения' : 'автообновление недоступно'),
+      if (loadFailed || realtimeUnavailable)
+        TextButton(onPressed: loadMessages, child: const Text('обновить')),
+      Expanded(
+        child: loading
+            ? const Center(child: CircularProgressIndicator())
+            : ListView.builder(
+                reverse: true,
+                itemCount: messages.length,
+                itemBuilder: (context, i) {
+                  final row = messages[i];
+                  final userId = row['user_id'] as String;
+                  final author = userId == client.auth.currentUser?.id
+                      ? 'вы'
+                      : userId.substring(0, 8);
+                  return Text('• $author: ${row['body']}');
+                },
+              ),
+      ),
       SizedBox(width: 250, child: TextField(controller: message, maxLength: 1000, enabled: !sending, style: const TextStyle(fontFamily: 'Arial', fontSize: 13), decoration: const InputDecoration(hintText: 'сообщение', counterText: ''))),
       ElevatedButton(onPressed: sending ? null : send, child: const Text('отправить')),
       Wrap(spacing: 8, children: [
