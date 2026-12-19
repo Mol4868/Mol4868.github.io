@@ -2,9 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'push_stub.dart' if (dart.library.js_interop) 'push_web.dart' as push;
 
-Future<void> main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  await Supabase.initialize(url: 'https://czxllunrwuybzgolqxiv.supabase.co', anonKey: 'sb_publishable_VdqNC199Z9pW41N5sNE9wg_T4BRuVaD');
   final buttonStyle = ButtonStyle(
     backgroundColor: WidgetStatePropertyAll(Colors.grey.shade200),
     foregroundColor: const WidgetStatePropertyAll(Colors.black),
@@ -40,8 +39,56 @@ Future<void> main() async {
         bodyLarge: TextStyle(fontSize: 16, color: Colors.black),
       ),
     ),
-    home: const HomePage(),
+    builder: (context, child) => SafeArea(child: child!),
+    home: const StartupPage(),
   ));
+}
+
+class StartupPage extends StatefulWidget {
+  const StartupPage({super.key});
+
+  @override
+  State<StartupPage> createState() => _StartupPageState();
+}
+
+class _StartupPageState extends State<StartupPage> {
+  late Future<Supabase> initialization = initializeSupabase();
+
+  Future<Supabase> initializeSupabase() => Supabase.initialize(
+    url: 'https://czxllunrwuybzgolqxiv.supabase.co',
+    anonKey: 'sb_publishable_VdqNC199Z9pW41N5sNE9wg_T4BRuVaD',
+  );
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<Supabase>(
+    future: initialization,
+    builder: (context, snapshot) {
+      if (snapshot.connectionState != ConnectionState.done) {
+        return const Scaffold(
+          body: Center(child: CircularProgressIndicator()),
+        );
+      }
+      if (snapshot.hasError) {
+        return Scaffold(
+          body: Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text('не удалось запустить приложение'),
+                TextButton(
+                  onPressed: () => setState(() {
+                    initialization = initializeSupabase();
+                  }),
+                  child: const Text('повторить'),
+                ),
+              ],
+            ),
+          ),
+        );
+      }
+      return const HomePage();
+    },
+  );
 }
 
 class HomePage extends StatelessWidget {
@@ -257,7 +304,15 @@ class _ChatPageState extends State<ChatPage> {
                   final author = userId == client.auth.currentUser?.id
                       ? 'вы'
                       : userId.substring(0, 8);
-                  return Text('• $author: ${row['body']}');
+                  final body = row['body'] as String;
+                  return InkWell(
+                    onTap: () => Navigator.of(context).push<void>(
+                      MaterialPageRoute<void>(
+                        builder: (context) => MessagePage(author: author, body: body),
+                      ),
+                    ),
+                    child: Text('• $author: $body'),
+                  );
                 },
               ),
       ),
@@ -269,5 +324,32 @@ class _ChatPageState extends State<ChatPage> {
       ]),
       Text(status),
     ])),
+  );
+}
+
+class MessagePage extends StatelessWidget {
+  const MessagePage({super.key, required this.author, required this.body});
+
+  final String author;
+  final String body;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: Padding(
+      padding: const EdgeInsets.all(8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('назад в чат'),
+          ),
+          Text('сообщение от $author', style: const TextStyle(fontWeight: FontWeight.bold)),
+          Expanded(
+            child: SingleChildScrollView(child: SelectableText(body)),
+          ),
+        ],
+      ),
+    ),
   );
 }
