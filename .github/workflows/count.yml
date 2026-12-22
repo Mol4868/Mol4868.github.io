@@ -1,0 +1,52 @@
+name: count
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/count.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: supabase-notes-count
+  cancel-in-progress: false
+
+jobs:
+  count:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Count Supabase notes
+        env:
+          SUPABASE_ANON_KEY: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImN6eGxsdW5yd3V5Ynpnb2xxeGl2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTMyNjQ2NTYsImV4cCI6MjEwODg0MDY1Nn0.fzbd1DwRIImJ2pEGb_W8XXk9-mS5SWb0O5UrQRvNfzc"
+        run: |
+          count="$(curl --fail-with-body --silent --show-error --retry 2 --max-time 25 \
+            -H "Authorization: Bearer $SUPABASE_ANON_KEY" \
+            https://czxllunrwuybzgolqxiv.supabase.co/functions/v1/notes-count)"
+          if [[ ! "$count" =~ ^[0-9]+$ ]]; then
+            echo "Supabase did not return a valid row count" >&2
+            exit 1
+          fi
+          printf '%s\n' "$count" > count.txt
+
+      - name: Commit count.txt
+        run: |
+          git add count.txt
+          if git diff --cached --quiet; then
+            echo "The row count is unchanged"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m count
+          if ! git push origin HEAD:main; then
+            git pull --rebase origin main
+            git push origin HEAD:main
+          fi
