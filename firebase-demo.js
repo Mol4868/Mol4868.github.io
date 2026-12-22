@@ -17,6 +17,9 @@ async function startFirebase() {
   const auth = authSdk.getAuth(app);
   const db = firestore.getFirestore(app);
   const signin = document.getElementById("firebase-signin");
+  const authForm = document.getElementById("firebase-auth-form");
+  const email = document.getElementById("firebase-email");
+  const password = document.getElementById("firebase-password");
   const signout = document.getElementById("firebase-signout");
   const account = document.getElementById("firebase-account");
   const notes = document.getElementById("firestore-notes");
@@ -62,6 +65,7 @@ async function startFirebase() {
     generation += 1;
     busy = false;
     input.value = "";
+    if (user) password.value = "";
     noteStatus.textContent = "";
     authStatus.textContent = user ? "Вход через Firebase выполнен." : "Войдите, чтобы открыть свою заметку.";
     render(user);
@@ -72,6 +76,20 @@ async function startFirebase() {
       run(authStatus, "Открываю окно входа…", () => authSdk.signInWithPopup(auth, provider));
     });
   }
+
+  authForm.addEventListener("submit", event => {
+    event.preventDefault();
+    if (auth.currentUser || busy) return;
+    const address = email.value.trim();
+    const secret = password.value;
+    if (event.submitter?.value === "signup") {
+      run(authStatus, "Регистрирую аккаунт…", () =>
+        authSdk.createUserWithEmailAndPassword(auth, address, secret));
+    } else {
+      run(authStatus, "Выполняю вход…", () =>
+        authSdk.signInWithEmailAndPassword(auth, address, secret));
+    }
+  });
 
   bindSignIn("firebase-google", new authSdk.GoogleAuthProvider());
   bindSignIn("firebase-github", new authSdk.GithubAuthProvider());
